@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Student Information System</title>
+<style>
+:root{--bg:#f5f6f8;--ink:#1d2433;--card:#fff;--line:#d9dde5;--accent:#1f4e9e;--bad:#b3342a;--muted:#5e6779}
+@media (prefers-color-scheme:dark){:root{--bg:#12161f;--ink:#e8ebf2;--card:#1a2030;--line:#2b3345;--accent:#7fa6f0;--bad:#f08a80;--muted:#9aa4b8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 16px}
+h1{margin:0}.sub{color:var(--muted);margin:4px 0 20px}
+form,.tablebox{background:var(--card);border:1px solid var(--line);border-radius:8px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:16px}
+input{width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+button{padding:9px 16px;border:0;border-radius:6px;background:var(--accent);color:var(--bg);font:inherit;font-weight:600;cursor:pointer}
+button.plain{background:none;color:var(--accent);padding:0 6px}button.del{color:var(--bad)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#msg{min-height:1.5em;color:var(--bad);margin:10px 0}
+.bar{display:flex;gap:10px;margin:16px 0;flex-wrap:wrap}.bar input{flex:1;min-width:200px}
+.tablebox{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:700px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-size:.85rem}
+tr:last-child td{border-bottom:0}.empty{padding:24px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Student Information System</h1>
+  <p class="sub"><span id="count">0</span> students on record</p>
+
+  <form id="f">
+    <input id="roll" placeholder="Roll no." required maxlength="20">
+    <input id="name" placeholder="Full name" required maxlength="100">
+    <input id="email" type="email" placeholder="Email" required>
+    <input id="dept" placeholder="Department" required>
+    <input id="sem" type="number" min="1" max="12" placeholder="Semester" required>
+    <input id="gpa" type="number" step="0.01" min="0" max="4" placeholder="GPA (optional)">
+    <button id="save" type="submit">Add student</button>
+    <button id="cancel" class="plain" type="button" hidden>Cancel</button>
+  </form>
+  <div id="msg" role="status"></div>
+
+  <div class="bar"><input id="q" type="search" placeholder="Search by name, roll number or department" aria-label="Search"></div>
+  <div class="tablebox"><div id="out"></div></div>
+</main>
+
+<script>
+const KEY = "students-v1";
+let students = [];
+try { students = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+let editing = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(students)); } catch (e) {} };
+
+function render() {
+  const q = $("q").value.trim().toLowerCase();
+  const rows = students.filter(s => [s.roll, s.name, s.dept].some(v => v.toLowerCase().includes(q)))
+                       .sort((a, b) => a.roll.localeCompare(b.roll));
+  $("count").textContent = students.length;
+  $("out").innerHTML = rows.length
+    ? `<table><thead><tr><th>Roll no.</th><th>Name</th><th>Department</th><th>Sem</th><th>GPA</th><th>Email</th><th></th></tr></thead><tbody>` +
+      rows.map(s => `<tr><td>${esc(s.roll)}</td><td>${esc(s.name)}</td><td>${esc(s.dept)}</td><td>${s.sem}</td><td>${s.gpa === "" ? "–" : s.gpa}</td><td>${esc(s.email)}</td>
+      <td><button class="plain" data-edit="${esc(s.roll)}">Edit</button><button class="plain del" data-del="${esc(s.roll)}">Delete</button></td></tr>`).join("") +
+      `</tbody></table>`
+    : `<p class="empty">${q ? "No students match your search." : "No students yet. Add the first one above."}</p>`;
+}
+
+function reset() {
+  editing = null; $("f").reset();
+  $("save").textContent = "Add student"; $("cancel").hidden = true;
+}
+
+$("f").addEventListener("submit", e => {
+  e.preventDefault();
+  const s = { roll: $("roll").value.trim(), name: $("name").value.trim(), email: $("email").value.trim(),
+              dept: $("dept").value.trim(), sem: $("sem").value, gpa: $("gpa").value };
+  if (students.some(x => x.roll === s.roll && x.roll !== editing)) {
+    $("msg").textContent = "That roll number already exists."; return;
+  }
+  $("msg").textContent = "";
+  if (editing !== null) students = students.map(x => x.roll === editing ? s : x);
+  else students.push(s);
+  persist(); reset(); render();
+});
+
+$("out").addEventListener("click", e => {
+  const ed = e.target.dataset.edit, del = e.target.dataset.del;
+  if (ed) {
+    const s = students.find(x => x.roll === ed); editing = ed;
+    $("roll").value = s.roll; $("name").value = s.name; $("email").value = s.email;
+    $("dept").value = s.dept; $("sem").value = s.sem; $("gpa").value = s.gpa;
+    $("save").textContent = "Save changes"; $("cancel").hidden = false; $("roll").focus();
+  }
+  if (del && confirm("Delete this student?")) { students = students.filter(x => x.roll !== del); persist(); render(); }
+});
+$("cancel").addEventListener("click", () => { $("msg").textContent = ""; reset(); });
+$("q").addEventListener("input", render);
+render();
+</script>
+</body>
+</html>
